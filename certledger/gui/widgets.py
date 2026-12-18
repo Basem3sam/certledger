@@ -5,7 +5,7 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Callable, Optional, Sequence, Tuple
 
-from .theme import COLORS
+from .theme import COLORS, get_fonts
 
 # (id, heading, width, anchor, stretch)
 Column = Tuple[str, str, int, str, bool]
@@ -47,8 +47,11 @@ class ToolTip:
             return
         win.wm_overrideredirect(True)
         win.wm_geometry(f"+{x}+{y}")
-        tk.Label(win, text=self.text, justify="left", wraplength=340, bg="#FFFBEB", fg=COLORS["text"],
-                 relief="solid", borderwidth=1, padx=8, pady=5).pack()
+        win.configure(background=COLORS["border"])
+        fonts = get_fonts()
+        kw = {"font": fonts.small} if fonts else {}
+        tk.Label(win, text=self.text, justify="left", wraplength=340, bg=COLORS["tooltip_bg"],
+                 fg=COLORS["tooltip_fg"], padx=10, pady=6, **kw).pack(padx=1, pady=1)
         self._win = win
 
     def _hide(self, _e=None) -> None:
@@ -65,16 +68,19 @@ class InfoBanner(tk.Frame):
     """A dismissible explanation box shown at the top of a step. Place it with .grid(), then hide()/show()."""
 
     def __init__(self, parent, title: str, text: str, on_close: Optional[Callable[[], None]] = None) -> None:
-        super().__init__(parent, bg=COLORS["info_bg"], highlightthickness=1, highlightbackground="#BFDBFE")
+        super().__init__(parent, bg=COLORS["info_bg"], highlightthickness=1, highlightbackground=COLORS["info_border"])
+        fonts = get_fonts()
+        title_font = fonts.bold if fonts else ("TkDefaultFont", 10, "bold")
+        body_font = fonts.base if fonts else "TkDefaultFont"
         self._on_close = on_close
         body = tk.Frame(self, bg=COLORS["info_bg"])
-        body.pack(side="left", fill="both", expand=True, padx=(12, 4), pady=8)
-        tk.Label(body, text=title, anchor="w", bg=COLORS["info_bg"], fg=COLORS["info"],
-                 font=("TkDefaultFont", 10, "bold")).pack(fill="x")
+        body.pack(side="left", fill="both", expand=True, padx=(14, 4), pady=10)
+        tk.Label(body, text="ⓘ  " + title, anchor="w", bg=COLORS["info_bg"], fg=COLORS["info"],
+                 font=title_font).pack(fill="x")
         self._msg = tk.Label(body, text=text, anchor="w", justify="left", bg=COLORS["info_bg"],
-                             fg=COLORS["text"], wraplength=900)
-        self._msg.pack(fill="x")
-        close = tk.Label(self, text="✕", bg=COLORS["info_bg"], fg=COLORS["muted"], cursor="hand2", padx=10)
+                             fg=COLORS["text"], wraplength=900, font=body_font)
+        self._msg.pack(fill="x", pady=(2, 0))
+        close = tk.Label(self, text="✕", bg=COLORS["info_bg"], fg=COLORS["muted"], cursor="hand2", padx=12)
         close.pack(side="right", anchor="n", pady=6)
         close.bind("<Button-1>", lambda _e: self.close())
         ToolTip(close, "Hide this tip (Help ▸ Show tips again brings it back)")
@@ -96,10 +102,121 @@ class StatTile(ttk.Frame):
     """A small card with a big value (bound to a StringVar) and a caption."""
 
     def __init__(self, parent, title: str, var: tk.StringVar) -> None:
-        super().__init__(parent, style="Card.TFrame", padding=(12, 8))
-        tk.Label(self, textvariable=var, bg=COLORS["card"], fg=COLORS["primary"],
-                 font=("TkDefaultFont", 18, "bold")).pack(anchor="w")
+        super().__init__(parent, style="Card.TFrame", padding=(14, 10))
+        fonts = get_fonts()
         ttk.Label(self, text=title, style="CardMuted.TLabel").pack(anchor="w")
+        tk.Label(self, textvariable=var, bg=COLORS["card"], fg=COLORS["accent"],
+                 font=fonts.stat if fonts else ("TkDefaultFont", 18, "bold")).pack(anchor="w", pady=(2, 0))
+
+
+class Stepper(tk.Frame):
+    """Clickable step indicator for the wizard:  (1) Files ── (2) Certificates ── (3) Checks ── (4) Append.
+
+    `steps` are (tab_index, label) pairs; `extra` is one more (tab_index, label) shown at the right
+    edge without a number (the master-data viewer). The widget only draws: the caller says which tab is
+    current and which tabs are enabled through :meth:`set_state`, and gets `on_select(tab_index)` clicks.
+    """
+    BADGE = 30
+
+    def __init__(self, parent, steps: Sequence[Tuple[int, str]], on_select: Callable[[int], None],
+                 extra: Optional[Tuple[int, str]] = None) -> None:
+        super().__init__(parent, bg=COLORS["header_bg"])
+        self._steps = list(steps)
+        self._extra = extra
+        self._on_select = on_select
+        self._current = steps[0][0] if steps else 0
+        self._enabled = {idx: True for idx, _ in self._steps}
+        if extra:
+            self._enabled[extra[0]] = True
+        self._badges: dict = {}
+        self._labels: dict = {}
+        self._lines: list = []
+        fonts = get_fonts()
+        self._font = fonts.bold if fonts else ("TkDefaultFont", 10, "bold")
+        self._font_plain = fonts.base if fonts else "TkDefaultFont"
+        for pos, (idx, label) in enumerate(self._steps):
+            if pos:
+                line = tk.Frame(self, height=2, width=44)
+                line.pack(side="left", pady=(0, 2), padx=6)
+                self._lines.append(line)
+            cell = tk.Frame(self, bg=COLORS["header_bg"], padx=2, pady=10)
+            cell.pack(side="left")
+            badge = tk.Canvas(cell, width=self.BADGE, height=self.BADGE, highlightthickness=0, bd=0)
+            badge.pack(side="left")
+            text = tk.Label(cell, text=label, padx=8)
+            text.pack(side="left")
+            self._badges[idx], self._labels[idx] = badge, text
+            for w in (cell, badge, text):
+                w.bind("<Button-1>", lambda _e, i=idx: self._click(i))
+        if extra:
+            idx, label = extra
+            text = tk.Label(self, text="▦  " + label, padx=10, pady=10)
+            text.pack(side="right")
+            text.bind("<Button-1>", lambda _e, i=idx: self._click(i))
+            self._labels[idx] = text
+        self.redraw()
+
+    def set_state(self, current: int, enabled: dict) -> None:
+        """`current`: the selected tab index. `enabled`: {tab_index: True/False}."""
+        self._current = current
+        self._enabled.update(enabled)
+        self.redraw()
+
+    def _click(self, idx: int) -> None:
+        if self._enabled.get(idx, False):
+            self._on_select(idx)
+
+    def _kind(self, idx: int) -> str:
+        if idx == self._current:
+            return "current"
+        if not self._enabled.get(idx, False):
+            return "disabled"
+        order = [i for i, _ in self._steps]
+        if idx in order and self._current in order and order.index(idx) < order.index(self._current):
+            return "done"
+        return "ready"
+
+    def redraw(self) -> None:
+        C = COLORS
+        self.configure(bg=C["header_bg"])
+        for pos, (idx, _label) in enumerate(self._steps):
+            kind = self._kind(idx)
+            cv, lbl = self._badges[idx], self._labels[idx]
+            cell_bg = C["header_bg"]
+            cv.master.configure(bg=cell_bg)
+            cv.configure(bg=cell_bg)
+            cv.delete("all")
+            b = self.BADGE
+            if kind == "current":
+                fill, outline, fg, mark = C["primary"], C["primary"], C["on_primary"], str(pos + 1)
+            elif kind == "done":
+                fill, outline, fg, mark = C["primary_light"], C["primary_light"], C["accent"], "✓"
+            elif kind == "ready":
+                fill, outline, fg, mark = cell_bg, C["border"], C["muted"], str(pos + 1)
+            else:
+                fill, outline, fg, mark = cell_bg, C["border"], C["disabled_fg"], str(pos + 1)
+            cv.create_oval(2, 2, b - 2, b - 2, fill=fill, outline=outline, width=1.5)
+            cv.create_text(b / 2, b / 2, text=mark, fill=fg, font=self._font)
+            text_fg = {"current": C["text"], "done": C["text"], "ready": C["muted"], "disabled": C["disabled_fg"]}[kind]
+            lbl.configure(bg=cell_bg, fg=text_fg, font=self._font if kind == "current" else self._font_plain)
+            clickable = kind in ("current", "done", "ready")
+            for w in (cv, lbl, cv.master):
+                w.configure(cursor="hand2" if clickable else "")
+        order = [i for i, _ in self._steps]
+        cur_pos = order.index(self._current) if self._current in order else -1
+        for pos, line in enumerate(self._lines):
+            line.configure(bg=C["primary"] if pos < cur_pos else C["border"])
+        if self._extra:
+            idx = self._extra[0]
+            lbl = self._labels[idx]
+            if idx == self._current:
+                fg, font = C["accent"], self._font
+            elif self._enabled.get(idx, False):
+                fg, font = C["muted"], self._font_plain
+            else:
+                fg, font = C["disabled_fg"], self._font_plain
+            lbl.configure(bg=C["header_bg"], fg=fg, font=font,
+                          cursor="hand2" if self._enabled.get(idx, False) else "")
 
 
 def make_tree(parent, columns: Sequence[Column], height: int = 10,

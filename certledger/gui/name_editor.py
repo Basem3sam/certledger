@@ -106,7 +106,8 @@ class NameEditor(tk.Toplevel):
         row = ttk.Frame(body)
         row.pack(fill="x", pady=4)
         self.full = tk.StringVar(master=self)
-        fe = tk.Entry(row, textvariable=self.full, justify="right", font=self._big, relief="solid", bd=1)
+        fe = tk.Entry(row, textvariable=self.full, justify="right", font=self._big, relief="flat", bd=0, highlightthickness=1, highlightbackground=COLORS["border"], highlightcolor=COLORS["primary"],
+                     bg=COLORS["card"], fg=COLORS["text"], insertbackground=COLORS["text"])
         fe.pack(side="left", fill="x", expand=True)
         fe.bind("<Return>", lambda _e: (self._use_full(), "break")[1])
         ttk.Button(row, text="Use", command=self._use_full).pack(side="left", padx=(8, 0))
@@ -122,8 +123,8 @@ class NameEditor(tk.Toplevel):
         self._entries = []
         for i, var in enumerate(self._vars):
             e = tk.Entry(self.words, textvariable=var, width=13, justify="center", font=self._big,
-                         relief="solid", bd=1, highlightthickness=2, highlightcolor=COLORS["primary"],
-                         highlightbackground=COLORS["border"])
+                         relief="flat", bd=0, highlightthickness=2, highlightcolor=COLORS["primary"],
+                         highlightbackground=COLORS["border"], bg=COLORS["card"], fg=COLORS["text"], insertbackground=COLORS["text"])
             e.grid(row=i // PER_ROW, column=PER_ROW - 1 - (i % PER_ROW), padx=4, pady=4)
             e.bind("<FocusIn>", lambda _ev, k=i: self._on_focus(k))
             e.bind("<Return>", lambda _ev: (self._save(), "break")[1])
@@ -210,7 +211,8 @@ class AskText(tk.Toplevel):
         body.pack(fill="both", expand=True)
         ttk.Label(body, text=prompt, wraplength=_WRAP, justify="left").pack(anchor="w")
         self.var = tk.StringVar(master=self, value=initial)
-        entry = tk.Entry(body, textvariable=self.var, justify="right", font=big, relief="solid", bd=1, width=46)
+        entry = tk.Entry(body, textvariable=self.var, justify="right", font=big, relief="flat", bd=0, highlightthickness=1, highlightbackground=COLORS["border"], highlightcolor=COLORS["primary"],
+                         bg=COLORS["card"], fg=COLORS["text"], insertbackground=COLORS["text"], width=46)
         entry.pack(fill="x", pady=(8, 4))
         ttk.Label(body, text="How it looks", style="Muted.TLabel").pack(anchor="w", pady=(6, 0))
         self.preview = tk.Label(body, text="", font=(fonts.family, 16), bg=COLORS["card"], fg=COLORS["text"],

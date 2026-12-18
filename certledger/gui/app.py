@@ -28,9 +28,9 @@ from ..settings import delete_draft, load_draft, load_settings, save_draft, save
 from ..textutil import normalize_name, to_western_digits
 from ..workflow import Workflow
 from . import texts
-from .theme import COLORS, apply_theme
+from .theme import COLORS, apply_theme, current_mode, retheme_widgets, set_mode
 from .name_editor import ask_text, edit_name
-from .widgets import DragHelper, InfoBanner, StatTile, ToolTip, edit_cell, make_tree, popup_menu
+from .widgets import DragHelper, InfoBanner, StatTile, Stepper, ToolTip, edit_cell, make_tree, popup_menu
 
 TAB_FILES, TAB_CERTS, TAB_CHECKS, TAB_APPEND, TAB_MASTER = range(5)
 
@@ -78,7 +78,8 @@ class App(ttk.Frame):
         self.root = self.winfo_toplevel()
         self.session = session or Workflow()
         self.settings = settings if settings is not None else load_settings()
-        self.fonts = apply_theme(self.root)
+        self.fonts = apply_theme(self.root, self.settings.get("theme", "light"))
+        self.dark_var = tk.BooleanVar(value=current_mode() == "dark")
 
         self._banners: Dict[str, InfoBanner] = {}
         self._match: Optional[Dict[int, set]] = None      # active search: {group: {row positions}}
@@ -134,21 +135,42 @@ class App(ttk.Frame):
         self._update_tab_states()
 
     # ===================================================================== layout
+    def _header_button(self, parent, text, command, tip=""):
+        """A small flat button for the header bar (hover highlight reads the live palette)."""
+        lbl = tk.Label(parent, text=text, font=self.fonts.small_bold, bg=COLORS["header_bg"], fg=COLORS["muted"],
+                       cursor="hand2", padx=12, pady=6, highlightthickness=1,
+                       highlightbackground=COLORS["border"])
+        lbl.bind("<Enter>", lambda _e: lbl.configure(bg=COLORS["surface"], fg=COLORS["text"]))
+        lbl.bind("<Leave>", lambda _e: lbl.configure(bg=COLORS["header_bg"], fg=COLORS["muted"]))
+        lbl.bind("<Button-1>", lambda _e: command())
+        if tip:
+            ToolTip(lbl, tip)
+        return lbl
+
     def _build_header(self):
         C = COLORS
         bar = tk.Frame(self, bg=C["header_bg"])
         bar.pack(fill="x")
         inner = tk.Frame(bar, bg=C["header_bg"], padx=20, pady=12)
         inner.pack(fill="x")
-        tk.Label(inner, text="CertLedger", font=self.fonts.title, bg=C["header_bg"], fg=C["header_fg"]).pack(side="left")
+        tk.Label(inner, text="C", font=self.fonts.title, bg=C["primary"], fg=C["on_primary"],
+                 padx=9).pack(side="left")
+        tk.Label(inner, text="CertLedger", font=self.fonts.title, bg=C["header_bg"],
+                 fg=C["header_fg"]).pack(side="left", padx=(12, 0))
         tk.Label(inner, text=f"v{__version__}", font=self.fonts.small, bg=C["header_bg"],
-                 fg=C["header_muted"]).pack(side="left", padx=(8, 0), pady=(10, 0))
+                 fg=C["header_muted"]).pack(side="left", padx=(8, 0), pady=(8, 0))
         tk.Label(inner, text="Append confirmed certificates to the master workbook — safely.",
                  font=self.fonts.base, bg=C["header_bg"], fg=C["header_muted"]).pack(side="left", padx=24, pady=(6, 0))
-        help_lbl = tk.Label(inner, text="?  Help (F1)", font=self.fonts.bold, bg=C["header_bg"],
-                            fg=C["header_fg"], cursor="hand2")
-        help_lbl.pack(side="right")
-        help_lbl.bind("<Button-1>", lambda _e: self.show_guide())
+        self._header_button(inner, "?  Help", self.show_guide, "Quick guide (F1)").pack(side="right")
+        self.theme_btn = self._header_button(inner, "", self.toggle_theme, "Switch between light and dark (Ctrl+Shift+D)")
+        self.theme_btn.pack(side="right", padx=(0, 8))
+        self._update_theme_button()
+
+        self.stepper = Stepper(
+            bar, [(TAB_FILES, "Files"), (TAB_CERTS, "Certificates"), (TAB_CHECKS, "Checks"), (TAB_APPEND, "Append")],
+            on_select=lambda i: self.nb.select(i), extra=(TAB_MASTER, "Master data"))
+        self.stepper.pack(fill="x", padx=20)
+        tk.Frame(bar, height=1, bg=C["border"]).pack(fill="x")
 
     def _build_status(self):
         C = COLORS
@@ -159,7 +181,7 @@ class App(ttk.Frame):
         tk.Label(bar, textvariable=self.draft_var, bg=C["card"], fg=C["muted"], padx=12).pack(side="right")
 
     def _build(self):
-        self.nb = ttk.Notebook(self)
+        self.nb = ttk.Notebook(self, style="Flat.TNotebook")
         self.nb.pack(fill="both", expand=True, padx=10, pady=(8, 4))
         self.tab_files = ttk.Frame(self.nb, padding=14)
         self.tab_certs = ttk.Frame(self.nb, padding=14)
@@ -200,6 +222,11 @@ class App(ttk.Frame):
         self.edit_menu.add_command(label="Find…", accelerator="Ctrl+F", command=self.focus_search)
         self.edit_menu.add_command(label="Find & replace in names…", command=self.on_replace)
 
+        vm = tk.Menu(m, tearoff=0)
+        m.add_cascade(label="View", menu=vm)
+        vm.add_checkbutton(label="Dark mode", accelerator="Ctrl+Shift+D", variable=self.dark_var,
+                           command=lambda: self.set_theme("dark" if self.dark_var.get() else "light"))
+
         hm = tk.Menu(m, tearoff=0)
         m.add_cascade(label="Help", menu=hm)
         hm.add_command(label="Quick guide", accelerator="F1", command=self.show_guide)
@@ -222,6 +249,8 @@ class App(ttk.Frame):
         r.bind_all("<Control-f>", lambda e: self._key(self.focus_search))
         r.bind_all("<Control-l>", lambda e: self._key(self.on_load))
         r.bind_all("<F1>", lambda e: self._key(self.show_guide))
+        for seq in ("<Control-Shift-D>", "<Control-Shift-d>"):
+            r.bind_all(seq, lambda e: self._key(self.toggle_theme))
         r.bind_all("<F2>", lambda e: self._key(self._edit_selected_row))
         r.bind_all("<Delete>", lambda e: self._key(self._on_delete_key))
         r.bind_all("<Alt-Up>", lambda e: self._key(lambda: self._on_alt_move(-1)))
@@ -238,6 +267,38 @@ class App(ttk.Frame):
             return None
         fn()
         return "break"
+
+    # ===================================================================== theme
+    def _update_theme_button(self):
+        self.theme_btn.configure(text="☀  Light" if current_mode() == "dark" else "☾  Dark")
+
+    def toggle_theme(self):
+        self.set_theme("light" if current_mode() == "dark" else "dark")
+
+    def set_theme(self, mode: str):
+        """Switch between the light and the dark palette without rebuilding the window."""
+        old = set_mode(mode)
+        self.fonts = apply_theme(self.root)                   # restyle every ttk widget
+        retheme_widgets(self.root, old, COLORS)               # recolour the classic tk widgets
+        self._style_trees()
+        self.stepper.redraw()
+        self.dark_var.set(current_mode() == "dark")
+        self._update_theme_button()
+        self.settings["theme"] = current_mode()
+        save_settings(self.settings)
+
+    def _style_trees(self):
+        """(Re)apply the row colours of every table from the active palette."""
+        C = COLORS
+        for tree in (self.group_tree, self.rows_tree):
+            tree.tag_configure("bad", foreground=C["err"])
+            tree.tag_configure("warn", foreground=C["warn"])
+        self.issue_tree.tag_configure(ERROR, foreground=C["err"])
+        self.issue_tree.tag_configure(WARNING, foreground=C["warn"])
+        self.issue_tree.tag_configure(INFO, foreground=C["muted"])
+        self.master_tree.tag_configure("hdr", foreground=C["muted"])
+        self.master_tree.tag_configure("new", foreground=C["accent"])
+        self.master_tree.tag_configure("marker", foreground=C["ok"])
 
     def _say(self, text: str):
         self.status_var.set(text)
@@ -300,6 +361,17 @@ class App(ttk.Frame):
         for idx in (TAB_CERTS, TAB_CHECKS):
             self.nb.tab(idx, state="normal" if (has_info and self._batch_active) else "disabled")
         self.nb.tab(TAB_MASTER, state="normal" if has_info else "disabled")
+        self._sync_stepper()
+
+    def _sync_stepper(self):
+        if not hasattr(self, "stepper") or not hasattr(self, "nb"):
+            return
+        try:
+            current = self.nb.index(self.nb.select())
+            enabled = {i: self.nb.tab(i, "state") != "disabled" for i in range(5)}
+        except tk.TclError:
+            return
+        self.stepper.set_state(current, enabled)
 
     def _cur_group(self) -> Optional[int]:
         sel = self.group_tree.selection()
@@ -987,7 +1059,9 @@ class App(ttk.Frame):
         ttk.Label(win, wraplength=480, justify="left",
                   text=f"Paste {n} certificate number(s), in the same order as the list (first = certificate #1). "
                        "Spaces, commas and new lines all work.").pack(padx=14, pady=(14, 6), anchor="w")
-        box = tk.Text(win, width=44, height=14, font=self.fonts.mono, relief="solid", borderwidth=1)
+        box = tk.Text(win, width=44, height=14, font=self.fonts.mono, relief="flat", highlightthickness=1,
+                      highlightbackground=COLORS["border"], bg=COLORS["card"], fg=COLORS["text"],
+                      insertbackground=COLORS["text"], padx=8, pady=6)
         box.pack(padx=14, pady=4, fill="both", expand=True)
         counter = tk.StringVar(value=f"0 of {n} numbers")
         ttk.Label(win, textvariable=counter, style="Muted.TLabel").pack(anchor="w", padx=14)
@@ -1451,7 +1525,7 @@ class App(ttk.Frame):
         logf.rowconfigure(0, weight=1)
         logf.columnconfigure(0, weight=1)
         self.log_box = tk.Text(logf, height=8, state="disabled", wrap="word", font=self.fonts.mono,
-                               bg=COLORS["card"], relief="flat", highlightthickness=1,
+                               bg=COLORS["card"], fg=COLORS["text"], relief="flat", highlightthickness=1,
                                highlightbackground=COLORS["border"], padx=8, pady=6)
         self.log_box.grid(row=0, column=0, sticky="nsew")
         sb = ttk.Scrollbar(logf, command=self.log_box.yview)
@@ -1655,7 +1729,7 @@ class App(ttk.Frame):
         frame, self.master_tree = make_tree(f, cols, height=16)
         frame.grid(row=2, column=0, sticky="nsew")
         self.master_tree.tag_configure("hdr", foreground=COLORS["muted"])
-        self.master_tree.tag_configure("new", foreground=COLORS["primary"])
+        self.master_tree.tag_configure("new", foreground=COLORS["accent"])
         self.master_tree.tag_configure("marker", foreground=COLORS["ok"])
         self._master_job = None
 
@@ -1736,6 +1810,7 @@ class App(ttk.Frame):
     # ===================================================================== tabs / dialogs
     def _on_tab_changed(self, _e=None):
         tab = self.nb.index(self.nb.select())
+        self._sync_stepper()
         if tab == TAB_CHECKS and self.session.info is not None:
             self.on_run_checks()
         elif tab == TAB_APPEND:
@@ -1748,12 +1823,13 @@ class App(ttk.Frame):
         win.title(title)
         win.geometry(size)
         win.transient(self.root)
-        txt = tk.Text(win, wrap="word", padx=18, pady=14, bg=COLORS["card"], relief="flat", font=self.fonts.base)
+        txt = tk.Text(win, wrap="word", padx=18, pady=14, bg=COLORS["card"], fg=COLORS["text"], relief="flat",
+                      font=self.fonts.base, highlightthickness=0)
         sb = ttk.Scrollbar(win, command=txt.yview)
         txt.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
         txt.pack(fill="both", expand=True)
-        txt.tag_configure("h", font=self.fonts.heading, foreground=COLORS["primary_dark"], spacing1=12, spacing3=4)
+        txt.tag_configure("h", font=self.fonts.heading, foreground=COLORS["accent"], spacing1=12, spacing3=4)
         for line in text.splitlines():
             if line.startswith("## "):
                 txt.insert("end", line[3:] + "\n", "h")

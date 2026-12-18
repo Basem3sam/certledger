@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+- **New design system (stage 3):** indigo accent, flat modern buttons / inputs / cards, new header with logo mark,
+  clickable **step indicator** replacing the notebook tabs, calmer tooltips and tip banners, larger stat tiles.
+- **Dark mode:** View ▸ Dark mode, the header button or `Ctrl+Shift+D`; switches live (no restart) and is remembered
+  in `settings.json` (`theme`). Both palettes meet WCAG AA text contrast.
+- Removed unused legacy modules (`page_*.py`, `helptext.py`) that no longer matched the theme API.
+
 ## 0.3.0
 - **GUI redesign:** new look (header, styled tabs, cards, status bar), explanation banners on every step, tooltips on
   every button, a quick guide (F1), a keyboard-shortcut list and a "What do the checks mean?" glossary.

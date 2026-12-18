@@ -1,8 +1,30 @@
+# Python
 __pycache__/
 *.pyc
 .pytest_cache/
 *.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# CertLedger runtime files
 certledger_backups/
+certledger_exports/
 certledger_history.jsonl
+
+# Real client data - NEVER commit these
+*.xlsx
+*.xlsm
+*.xls
+*.pdf
+
+# Excel temp / lock files
 ~$*
 *.__tmp__.*
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

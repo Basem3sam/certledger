@@ -24,7 +24,8 @@ workbook and, for every certificate, adds the **serial** (`الترتيب`) and 
 
 ## Features
 
-- 🧭 **4-step wizard**: Files → Certificates → Checks → Save
+- 🧭 **4-step wizard** with a clickable step indicator: Files → Certificates → Checks → Append
+- 🌗 **Light and dark mode** (indigo accent), switch with `Ctrl+Shift+D`; your choice is remembered
 - ✏️ **Full in-app editor**: edit names and registry numbers, add / delete / reorder / split / merge rows and certificates, search, find & replace, drag & drop
 - ↩️ **Undo / redo** for every edit (`Ctrl+Z` / `Ctrl+Y`)
 - 🔎 **Automatic checks** with plain-language explanations and "jump to row"
@@ -69,6 +70,7 @@ automatically and consecutive blocks with the same number are merged.
 | `F8` | Jump to next problem |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 | `Ctrl` + mouse wheel | Change text size |
+| `Ctrl+Shift+D` | Toggle light / dark mode |
 | `F1` | Quick guide |
 
 ## Command line
